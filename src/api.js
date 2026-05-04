@@ -34,6 +34,9 @@ export const api = {
   logout() {
     return request('/auth/logout', { method: 'POST' });
   },
+  profile() {
+    return request('/profile');
+  },
   dashboard(date) {
     const query = date ? `?date=${date}` : '';
     return request(`/dashboard${query}`);
@@ -52,12 +55,6 @@ export const api = {
   },
   reminders() {
     return request('/reminders');
-  },
-  teamMembers() {
-    return request('/team-members');
-  },
-  teamMember(id) {
-    return request(`/team-members/${id}`);
   },
   markReminderDone(id) {
     return request(`/reminders/${id}/done`, { method: 'POST' });

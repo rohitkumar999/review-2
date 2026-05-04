@@ -6,7 +6,7 @@ const nav = [
   { label: 'Dashboard', path: '/' },
   { label: 'My Topics', path: '/topics' },
   { label: 'Reminders', path: '/reminders' },
-  { label: 'Profile', path: '/members' },
+  { label: 'Profile', path: '/profile' },
 ];
 
 export default function Navbar() {
@@ -23,7 +23,7 @@ export default function Navbar() {
     <nav style={styles.nav}>
       <span style={styles.brand}>📚 Memora</span>
       <div style={styles.links}>
-        {nav.map(n => (
+        {nav.map((n) => (
           <Link
             key={n.path}
             to={n.path}

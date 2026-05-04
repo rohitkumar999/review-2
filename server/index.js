@@ -20,17 +20,6 @@ const sessionSchema = new mongoose.Schema({
   token: { type: String, required: true, unique: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
-
-const memberSchema = new mongoose.Schema({
-  linkedUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-  name: { type: String, required: true },
-  email: { type: String, required: true },
-  year: { type: String, default: '3rd Year' },
-  degree: { type: String, default: 'B.Tech' },
-  role: { type: String, default: 'Student' },
-  about: { type: String, default: 'User profile' },
-}, { timestamps: true });
-
 const topicSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   subject: { type: String, required: true, trim: true },
@@ -73,7 +62,6 @@ const lastActionSchema = new mongoose.Schema({
 
 const User = mongoose.model('User', userSchema);
 const Session = mongoose.model('Session', sessionSchema);
-const Member = mongoose.model('Member', memberSchema);
 const Topic = mongoose.model('Topic', topicSchema);
 const Reminder = mongoose.model('Reminder', reminderSchema);
 const StudyLog = mongoose.model('StudyLog', studyLogSchema);
@@ -136,22 +124,6 @@ function nextReviewFromStudy(studiedAt) {
   next.setDate(next.getDate() + 3);
   return next;
 }
-
-async function ensureMemberForUser(user) {
-  const existing = await Member.findOne({ linkedUserId: user._id });
-  if (existing) return existing;
-
-  return Member.create({
-    linkedUserId: user._id,
-    name: user.name,
-    email: user.email,
-    year: '3rd Year',
-    degree: 'B.Tech',
-    role: 'Student',
-    about: 'User profile',
-  });
-}
-
 async function auth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -278,7 +250,6 @@ app.post('/api/auth/register', async (req, res) => {
   }
 
   const user = await User.create({ name: String(name).trim(), email: normalizedEmail, password });
-  await ensureMemberForUser(user);
   await seedStarterTopics(user);
 
   const token = tokenValue();
@@ -302,7 +273,6 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
 
-  await ensureMemberForUser(user);
   await seedStarterTopics(user);
 
   const token = tokenValue();
@@ -439,6 +409,32 @@ app.post('/api/topics/undo-last-study', auth, async (req, res) => {
   res.json({ message: 'Last study action undone' });
 });
 
+
+app.get('/api/profile', auth, async (req, res) => {
+  const topics = await Topic.find({ userId: req.user._id }).sort({ createdAt: 1 });
+
+  res.json({
+    profile: {
+      id: String(req.user._id),
+      name: req.user.name,
+      email: req.user.email,
+      role: 'Student',
+      degree: 'B.Tech',
+      year: '3rd Year',
+      about: 'User profile',
+      topicCount: topics.length,
+      topics: topics.map((topic) => ({
+        id: String(topic._id),
+        subject: topic.subject,
+        name: topic.name,
+        status: topic.status,
+        retention: topic.retention,
+        nextReviewDate: formatDate(topic.nextReviewDate),
+      })),
+    },
+  });
+});
+
 app.get('/api/dashboard', auth, async (req, res) => {
   const requestedDate = req.query.date ? new Date(`${req.query.date}T12:00:00`) : new Date();
   const topics = await Topic.find({ userId: req.user._id }).sort({ createdAt: 1 });
@@ -563,86 +559,6 @@ app.post('/api/reminders/undo-last', auth, async (req, res) => {
   await LastAction.deleteOne({ _id: lastAction._id });
 
   res.json({ message: 'Last reminder action undone' });
-});
-
-app.get('/api/team-members', auth, async (_req, res) => {
-  const members = await Member.find().sort({ createdAt: 1 });
-  const topicCounts = await Topic.aggregate([
-    { $group: { _id: '$userId', count: { $sum: 1 } } },
-  ]);
-  const topicCountMap = new Map(topicCounts.map((entry) => [String(entry._id), entry.count]));
-
-  res.json({
-    members: members.map((member) => ({
-      id: String(member._id),
-      name: member.name,
-      email: member.email,
-      year: member.year,
-      degree: member.degree,
-      role: member.role,
-      topicCount: topicCountMap.get(String(member.linkedUserId)) || 0,
-    })),
-  });
-});
-
-app.get('/api/team-members/:id', auth, async (req, res) => {
-  const member = await Member.findById(req.params.id);
-  if (!member) {
-    return res.status(404).json({ message: 'Member not found' });
-  }
-
-  const topics = member.linkedUserId
-    ? await Topic.find({ userId: member.linkedUserId }).sort({ createdAt: 1 })
-    : [];
-
-  res.json({
-    member: {
-      id: String(member._id),
-      name: member.name,
-      email: member.email,
-      year: member.year,
-      degree: member.degree,
-      role: member.role,
-      about: member.about,
-      topicCount: topics.length,
-      topics: topics.map((topic) => ({
-        id: String(topic._id),
-        subject: topic.subject,
-        name: topic.name,
-        status: topic.status,
-        retention: topic.retention,
-        nextReviewDate: formatDate(topic.nextReviewDate),
-      })),
-    },
-  });
-});
-
-app.post('/api/team-members', auth, async (req, res) => {
-  const { name, email, year, degree, role, about } = req.body;
-  if (!name || !email) {
-    return res.status(400).json({ message: 'Name and email are required' });
-  }
-
-  const member = await Member.create({
-    name,
-    email,
-    year: year || '3rd Year',
-    degree: degree || 'B.Tech',
-    role: role || 'Student',
-    about: about || 'User profile',
-  });
-
-  res.status(201).json({
-    member: {
-      id: String(member._id),
-      name: member.name,
-      email: member.email,
-      year: member.year,
-      degree: member.degree,
-      role: member.role,
-      about: member.about,
-    },
-  });
 });
 
 mongoose.connect(MONGO_URI, { serverSelectionTimeoutMS: 5000 })
